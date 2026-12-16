@@ -13,7 +13,7 @@ from architecturefactory.config import (
     validate_config,
     version_digest,
 )
-from architecturefactory.lineage import build_lineage
+from architecturefactory.lineage import Edge, Lineage, Node, build_lineage
 from architecturefactory.schema import ArchSpec, Evaluation, Trial
 from architecturefactory.surrogate import FEATURE_VERSION, encode, fit, lcb, lcb_features
 
@@ -137,6 +137,19 @@ def test_lineage_random_search_is_shallow():
 def test_lineage_evolution_is_deeper():
     lin = build_lineage(_trials_with_parents())
     assert lin.depth() > 2
+
+
+def test_lineage_depth_handles_deep_chain_iteratively():
+    """长链必须用迭代计算 —— 5000 节点会超过默认递归上限。"""
+    nodes = [Node(f"n{i}", "propose", "", f"t{i}") for i in range(5000)]
+    edges = [Edge(f"n{i}", f"n{i + 1}", "derives") for i in range(4999)]
+    assert Lineage(nodes=nodes, edges=edges).depth() == 5000
+
+
+def test_lineage_depth_tolerates_cycle():
+    nodes = [Node("a", "propose", "", "ta"), Node("b", "propose", "", "tb")]
+    edges = [Edge("a", "b", "derives"), Edge("b", "a", "derives")]
+    assert Lineage(nodes=nodes, edges=edges).depth() >= 1
 
 
 def test_lineage_roundtrip_and_render():

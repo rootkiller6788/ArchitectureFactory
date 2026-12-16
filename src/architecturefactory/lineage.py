@@ -108,24 +108,44 @@ class Lineage:
         return [n for n in self.nodes if n.node_id not in targets]
 
     def depth(self) -> int:
-        """最长链长度（节点数）。随机搜索应当很浅；进化/贝叶斯应当更深。"""
+        """最长链长度（节点数）。随机搜索应当很浅；进化/贝叶斯应当更深。
+
+        **用显式栈而不是递归**：血统链长度随搜索代数增长，递归版在很深的
+        链上会触发解释器递归上限。这里对每个节点做带记忆的迭代 DFS；
+        环上的边直接跳过并给出至少 1 的长度（与原实现的截断语义一致）。
+        """
         succ: dict[str, list[str]] = {}
         for e in self.edges:
             succ.setdefault(e.a, []).append(e.b)
         memo: dict[str, int] = {}
 
-        def walk(nid: str, seen: frozenset[str]) -> int:
-            if nid in memo:
-                return memo[nid]
-            if nid in seen:  # 理论上不该有环；有环就截断，别死循环
-                return 0
-            best = 1
-            for c in succ.get(nid, ()):
-                best = max(best, 1 + walk(c, seen | {nid}))
-            memo[nid] = best
-            return best
+        def longest_from(start: str) -> int:
+            if start in memo:
+                return memo[start]
+            stack: list[tuple[str, Any]] = [(start, iter(succ.get(start, ())))]
+            on_path: set[str] = {start}
+            while stack:
+                nid, children = stack[-1]
+                advanced = False
+                for c in children:
+                    if c in memo or c in on_path:
+                        continue  # 已算过，或回边：不重复展开
+                    on_path.add(c)
+                    stack.append((c, iter(succ.get(c, ()))))
+                    advanced = True
+                    break
+                if advanced:
+                    continue
+                best = 1
+                for c in succ.get(nid, ()):
+                    if c in memo:
+                        best = max(best, 1 + memo[c])
+                memo[nid] = best
+                stack.pop()
+                on_path.discard(nid)
+            return memo[start]
 
-        return max((walk(n.node_id, frozenset()) for n in self.nodes), default=0)
+        return max((longest_from(n.node_id) for n in self.nodes), default=0)
 
     # -- 渲染 --------------------------------------------------------
     def to_dot(self, highlight: set[str] | None = None) -> str:
