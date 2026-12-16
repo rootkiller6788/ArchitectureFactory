@@ -576,15 +576,17 @@ def sigmoid(a: Tensor) -> Tensor:
     out = Tensor(S, (a,))
 
     def bw(g: list[Any]) -> None:
+        ag = a.grad
         if _is2d(A):
             for i in range(len(A)):
+                gi, si, agi = g[i], S[i], ag[i]
                 for j in range(len(A[0])):
-                    s = S[i][j]
-                    a.grad[i][j] += g[i][j] * s * (1.0 - s)
+                    s = si[j]
+                    agi[j] += gi[j] * s * (1.0 - s)
         else:
             for i in range(len(A)):
                 s = S[i]
-                a.grad[i] += g[i] * s * (1.0 - s)
+                ag[i] += g[i] * s * (1.0 - s)
 
     out._backward = bw
     return out
@@ -602,17 +604,19 @@ def silu(a: Tensor) -> Tensor:
     out = Tensor(C, (a,))
 
     def bw(g: list[Any]) -> None:
+        ag = a.grad
         if _is2d(A):
             for i in range(len(A)):
+                gi, si, ai, agi = g[i], S[i], A[i], ag[i]
                 for j in range(len(A[0])):
-                    s = S[i][j]
-                    d = s * (1.0 + A[i][j] * (1.0 - s))
-                    a.grad[i][j] += g[i][j] * d
+                    s = si[j]
+                    d = s * (1.0 + ai[j] * (1.0 - s))
+                    agi[j] += gi[j] * d
         else:
             for i in range(len(A)):
                 s = S[i]
                 d = s * (1.0 + A[i] * (1.0 - s))
-                a.grad[i] += g[i] * d
+                ag[i] += g[i] * d
 
     out._backward = bw
     return out
@@ -642,13 +646,15 @@ def gelu(a: Tensor) -> Tensor:
     out = Tensor(C if _is2d(A) else C[0], (a,))
 
     def bw(g: list[Any]) -> None:
+        ag = a.grad
         if _is2d(A):
             for i in range(m):
+                gi, ai, ti, agi = g[i], A[i], T[i], ag[i]
                 for j in range(n):
-                    a.grad[i][j] += g[i][j] * dgelu(A[i][j], T[i][j])
+                    agi[j] += gi[j] * dgelu(ai[j], ti[j])
         else:
             for i in range(n):
-                a.grad[i] += g[i] * dgelu(A[i], T[0][i])
+                ag[i] += g[i] * dgelu(A[i], T[0][i])
 
     out._backward = bw
     return out
@@ -742,10 +748,12 @@ def embed(weight: Tensor, ids: Sequence[int]) -> Tensor:
     d = len(W[0])
 
     def bw(g: list[Any]) -> None:
+        wg = weight.grad
         for r in range(L):
-            wi = weight.grad[ids[r]]
+            wi = wg[ids[r]]
+            gi = g[r]
             for j in range(d):
-                wi[j] += g[r][j]
+                wi[j] += gi[j]
 
     out._backward = bw
     return out
@@ -779,13 +787,14 @@ def softmax_rows(a: Tensor, mask: Sequence[Sequence[bool]] | None = None) -> Ten
     out = Tensor(P, (a,))
 
     def bw(g: list[Any]) -> None:
+        ag = a.grad
         for i in range(m):
-            p = P[i]
+            p, gi, agi = P[i], g[i], ag[i]
             dot = 0.0
             for j in range(n):
-                dot += g[i][j] * p[j]
+                dot += gi[j] * p[j]
             for j in range(n):
-                a.grad[i][j] += p[j] * (g[i][j] - dot)
+                agi[j] += p[j] * (gi[j] - dot)
 
     out._backward = bw
     return out
@@ -810,10 +819,12 @@ def softmax_cross_entropy(logits: Tensor, targets: Sequence[int]) -> Tensor:
 
     def bw(g: list[Any]) -> None:
         gs = g[0][0]
+        lg = logits.grad
         for i in range(m):
             t = targets[i]
+            pi, agi = probs[i], lg[i]
             for j in range(V):
-                logits.grad[i][j] += gs * (probs[i][j] - (1.0 if j == t else 0.0)) / m
+                agi[j] += gs * (pi[j] - (1.0 if j == t else 0.0)) / m
 
     out._backward = bw
     return out
