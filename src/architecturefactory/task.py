@@ -30,7 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Sequence
 
-from .autograd import gather_rows, no_grad, scale, softmax_cross_entropy
+from .autograd import add, no_grad, scale, softmax_cross_entropy
 from .builder import Model
 from .rng import make_rng
 
@@ -193,13 +193,6 @@ def build_task(cfg: dict[str, Any]) -> Task:
 # ----------------------------------------------------------------------
 # 评估 / 训练步
 # ----------------------------------------------------------------------
-def _add_scalar(a: Any, b: Any) -> Any:
-    """两个 ``[[v]]`` 标量张量相加（``autograd`` 没有标量加法，这里包一层）。"""
-    from .autograd import add as _add
-
-    return _add(a, b)
-
-
 def train_step_loss(
     model: Model, ds: Dataset, idxs: Sequence[int]
 ) -> tuple[Any, float, int]:
@@ -214,10 +207,9 @@ def train_step_loss(
     correct = 0
     for i in idxs:
         ids = ds.inputs[i]
-        logits = model.forward(ids)
-        last = gather_rows(logits, [len(ids) - 1])  # [1,V]
+        last = model.forward_last(ids)  # [1,V]：只算最后位置的输出头
         loss = softmax_cross_entropy(last, [ds.targets[i]])
-        total = loss if total is None else _add_scalar(total, loss)
+        total = loss if total is None else add(total, loss)
         row = last.data[0]
         pred = row.index(max(row))  # C 层 max/index，避免逐元素 lambda
         if pred == ds.targets[i]:
@@ -242,8 +234,7 @@ def evaluate(model: Model, ds: Dataset) -> tuple[float, float]:
     with no_grad():
         for i in range(n):
             ids = ds.inputs[i]
-            logits = model.forward(ids)
-            last = gather_rows(logits, [len(ids) - 1])
+            last = model.forward_last(ids)  # [1,V]
             loss = softmax_cross_entropy(last, [ds.targets[i]])
             total_loss += loss.data[0][0]
             row = last.data[0]

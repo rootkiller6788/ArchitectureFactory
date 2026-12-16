@@ -72,6 +72,17 @@ def test_no_pos_emb_when_disabled():
     assert "pos_emb" in with_pos.params
 
 
+def test_forward_last_matches_full_forward_last_row():
+    """``forward_last`` 只算最后位置的输出头，数值必须与完整 forward 逐位一致。"""
+    spec = ArchSpec("attention", "mlp", "rmsnorm", 2, 12, n_heads=2)
+    model = build_from_spec(spec, 12, seed=3, max_seq_len=5)
+    ids = [0, 1, 2, 3, 4]
+    full = model.forward(ids)
+    last = model.forward_last(ids)
+    assert last.shape == (1, 12)
+    assert last.data[0] == full.data[-1]
+
+
 # ----------------------------------------------------------------------
 # 确定性
 # ----------------------------------------------------------------------

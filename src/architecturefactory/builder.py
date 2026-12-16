@@ -124,6 +124,17 @@ class Model:
     def forward(self, ids: Sequence[int]) -> Tensor:
         return matmul(self._run_blocks(ids), self.params["head"])  # [L,V]
 
+    def forward_last(self, ids: Sequence[int]) -> Tensor:
+        """只算**最后一个位置**的输出头，返回 ``[1, V]``。
+
+        代理任务只监督序列最后一个位置。先对隐状态取最后一行再乘 head，
+        与「算完整张 [L,V] 再取最后一行」数学上等价、逐位相同，但省掉了
+        L-1 行的输出头矩阵乘，也不再产生 [L,V] 中间张量。
+        """
+        x = self._run_blocks(ids)
+        last = gather_rows(x, [len(ids) - 1])  # [1,d]
+        return matmul(last, self.params["head"])  # [1,V]
+
     def hidden(self, ids: Sequence[int]) -> Tensor:
         """到最后一个 block 输出为止（不含 head）。探针/画图用。"""
         return self._run_blocks(ids)
