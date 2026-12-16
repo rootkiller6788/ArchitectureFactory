@@ -263,8 +263,9 @@ def transpose(a: Tensor) -> Tensor:
 
     def bw(g: list[Any]) -> None:
         for i in range(m):
+            agi = a.grad[i]
             for j in range(n):
-                a.grad[i][j] += g[j][i]
+                agi[j] += g[j][i]
 
     out._backward = bw
     return out
@@ -284,16 +285,20 @@ def add(a: Tensor, b: Tensor) -> Tensor:
     out = Tensor(C, (a, b))
 
     def bw(g: list[Any]) -> None:
+        ag, bg = a.grad, b.grad
         if _is2d(A):
             m, n = len(A), len(A[0])
             for i in range(m):
+                gi, agi, bgi = g[i], ag[i], bg[i]
                 for j in range(n):
-                    a.grad[i][j] += g[i][j]
-                    b.grad[i][j] += g[i][j]
+                    v = gi[j]
+                    agi[j] += v
+                    bgi[j] += v
         else:
             for i in range(len(A)):
-                a.grad[i] += g[i]
-                b.grad[i] += g[i]
+                v = g[i]
+                ag[i] += v
+                bg[i] += v
 
     out._backward = bw
     return out
@@ -307,11 +312,13 @@ def add_bias(a: Tensor, b: Tensor) -> Tensor:
     out = Tensor(C, (a, b))
 
     def bw(g: list[Any]) -> None:
+        ag, bg = a.grad, b.grad
         for i in range(m):
-            gi = g[i]
+            gi, agi = g[i], ag[i]
             for j in range(n):
-                a.grad[i][j] += gi[j]
-                b.grad[j] += gi[j]
+                v = gi[j]
+                agi[j] += v
+                bg[j] += v
 
     out._backward = bw
     return out
@@ -328,16 +335,21 @@ def mul(a: Tensor, b: Tensor) -> Tensor:
     out = Tensor(C, (a, b))
 
     def bw(g: list[Any]) -> None:
+        ag, bg = a.grad, b.grad
         if _is2d(A):
             m, n = len(A), len(A[0])
             for i in range(m):
+                gi, ai, bi = g[i], A[i], B[i]
+                agi, bgi = ag[i], bg[i]
                 for j in range(n):
-                    a.grad[i][j] += g[i][j] * B[i][j]
-                    b.grad[i][j] += g[i][j] * A[i][j]
+                    v = gi[j]
+                    agi[j] += v * bi[j]
+                    bgi[j] += v * ai[j]
         else:
             for i in range(len(A)):
-                a.grad[i] += g[i] * B[i]
-                b.grad[i] += g[i] * A[i]
+                v = g[i]
+                ag[i] += v * B[i]
+                bg[i] += v * A[i]
 
     out._backward = bw
     return out
@@ -352,13 +364,15 @@ def scale(a: Tensor, s: float) -> Tensor:
     out = Tensor(C, (a,))
 
     def bw(g: list[Any]) -> None:
+        ag = a.grad
         if _is2d(A):
             for i, row in enumerate(g):
+                agi = ag[i]
                 for j, v in enumerate(row):
-                    a.grad[i][j] += v * s
+                    agi[j] += v * s
         else:
             for i, v in enumerate(g):
-                a.grad[i] += v * s
+                ag[i] += v * s
 
     out._backward = bw
     return out
@@ -372,13 +386,16 @@ def row_scale(a: Tensor, v: Tensor) -> Tensor:
     out = Tensor(C, (a, v))
 
     def bw(g: list[Any]) -> None:
+        ag, vg = a.grad, v.grad
         for i in range(m):
             vi = V[i]
+            gi, ai, agi = g[i], A[i], ag[i]
             s = 0.0
             for j in range(n):
-                a.grad[i][j] += g[i][j] * vi
-                s += g[i][j] * A[i][j]
-            v.grad[i] += s
+                gj = gi[j]
+                agi[j] += gj * vi
+                s += gj * ai[j]
+            vg[i] += s
 
     out._backward = bw
     return out
@@ -489,8 +506,10 @@ def stack_rows(vs: Sequence[Tensor]) -> Tensor:
 
     def bw(g: list[Any]) -> None:
         for i, v in enumerate(vs):
+            vg = v.grad
+            gi = g[i]
             for j in range(n):
-                v.grad[j] += g[i][j]
+                vg[j] += gi[j]
 
     out._backward = bw
     return out
@@ -506,9 +525,11 @@ def sum_rows(a: Tensor) -> Tensor:
     out = Tensor(C, (a,))
 
     def bw(g: list[Any]) -> None:
+        ag = a.grad
         for i in range(m):
+            agi = ag[i]
             for j in range(n):
-                a.grad[i][j] += g[j]
+                agi[j] += g[j]
 
     out._backward = bw
     return out
@@ -525,9 +546,11 @@ def mean_rows(a: Tensor) -> Tensor:
     out = Tensor(C, (a,))
 
     def bw(g: list[Any]) -> None:
+        ag = a.grad
         for i in range(m):
+            agi = ag[i]
             for j in range(n):
-                a.grad[i][j] += g[j] / m
+                agi[j] += g[j] / m
 
     out._backward = bw
     return out
