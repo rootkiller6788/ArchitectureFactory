@@ -179,18 +179,21 @@ def crowding_distance(
     if n <= 2:
         return {t.trial_id: math.inf for t in trials}
     for o in objectives:
-        ordered = sorted(trials, key=lambda t: t.metric(o))
-        lo = ordered[0].metric(o)
-        hi = ordered[-1].metric(o)
-        dist[ordered[0].trial_id] = math.inf
-        dist[ordered[-1].trial_id] = math.inf
+        # 每个目标先取一遍值再排序：原实现对排序键、边界、相邻点各调一次
+        # metric()，而 metric() 是字符串分发。只取值一次，排序仍稳定，
+        # 并列时保持 trials 原顺序，结果逐位不变。
+        scored = [(t.metric(o), t.trial_id) for t in trials]
+        scored.sort(key=lambda p: p[0])
+        lo, hi = scored[0][0], scored[-1][0]
+        dist[scored[0][1]] = math.inf
+        dist[scored[-1][1]] = math.inf
         span = hi - lo
         if span <= 0.0:
             continue
         for k in range(1, n - 1):
-            prev_v = ordered[k - 1].metric(o)
-            next_v = ordered[k + 1].metric(o)
-            dist[ordered[k].trial_id] += (next_v - prev_v) / span
+            prev_v = scored[k - 1][0]
+            next_v = scored[k + 1][0]
+            dist[scored[k][1]] += (next_v - prev_v) / span
     return dist
 
 
