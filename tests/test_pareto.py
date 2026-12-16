@@ -20,6 +20,7 @@ from architecturefactory.pareto import (
     random_weights,
     reference_point,
     scalarize,
+    sorted_frontier_ids,
 )
 from architecturefactory.schema import ArchSpec, Evaluation, Trial
 
@@ -87,6 +88,13 @@ def test_non_dominated_sort_ranks():
     fronts = non_dominated_sort(ts, OBJ)
     assert set(fronts[0]) == {"a", "b", "c"}
     assert fronts[1] == ["d"]
+
+
+def test_sorted_frontier_ids_matches_frontier_ids():
+    """复用 rank0 排序后，前沿顺序必须与 frontier_ids 完全一致。"""
+    ts = [mk("c", 0.7, 100), mk("a", 0.9, 300), mk("b", 0.8, 200)]
+    fronts = non_dominated_sort(ts, OBJ)
+    assert sorted_frontier_ids(fronts[0], ts, OBJ) == frontier_ids(ts, OBJ)
 
 
 def test_crowding_distance_boundaries_are_infinite():

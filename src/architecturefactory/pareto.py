@@ -23,6 +23,7 @@ __all__ = [
     "objective_vector",
     "dominates",
     "frontier_ids",
+    "sorted_frontier_ids",
     "non_dominated_sort",
     "crowding_distance",
     "reference_point",
@@ -87,6 +88,27 @@ def dominates(
     )
 
 
+def sorted_frontier_ids(
+    front_ids: Iterable[str],
+    trials: Sequence[Trial],
+    objectives: Sequence[str],
+) -> list[str]:
+    """把一组非支配 id 按 ``frontier_ids`` 的规则排序（稳定可复现）。
+
+    流水线已经通过 :func:`non_dominated_sort` 拿到了 rank0，直接复用这一组
+    id 即可，没必要再跑一遍 O(n²) 的支配比较。
+    """
+    ids = list(front_ids)
+    if not ids:
+        return []
+    by_id = {t.trial_id: t for t in trials}
+    first = objectives[0]
+    reverse = METRIC_DIRECTIONS[first] == "max"
+    vals = {tid: by_id[tid].metric(first) for tid in ids}
+    ids.sort(key=lambda tid: (-vals[tid] if reverse else vals[tid], tid))
+    return ids
+
+
 def frontier_ids(
     trials: Iterable[Trial], objectives: Sequence[str], tol: float = 0.0
 ) -> list[str]:
@@ -94,8 +116,10 @@ def frontier_ids(
     ts = list(trials)
     if not ts:
         return []
-    vecs = {t.trial_id: objective_vector(t, objectives) for t in ts}
-    mins = {tid: _to_minimize(v, objectives) for tid, v in vecs.items()}
+    mins = {
+        t.trial_id: _to_minimize(objective_vector(t, objectives), objectives)
+        for t in ts
+    }
     out: list[str] = []
     for t in ts:
         v = mins[t.trial_id]
@@ -108,10 +132,7 @@ def frontier_ids(
                 break
         if not dominated:
             out.append(t.trial_id)
-    first = objectives[0]
-    reverse = METRIC_DIRECTIONS[first] == "max"
-    out.sort(key=lambda tid: (-vecs[tid][0] if reverse else vecs[tid][0], tid))
-    return out
+    return sorted_frontier_ids(out, ts, objectives)
 
 
 def non_dominated_sort(

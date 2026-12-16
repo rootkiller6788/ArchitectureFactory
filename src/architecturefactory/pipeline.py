@@ -27,11 +27,11 @@ from .config import expand_specs, objectives_of, protocol_tag, version_digest
 from .ir import parse, validate
 from .lineage import build_lineage
 from .pareto import (
-    frontier_ids,
     hypervolume,
     ideal_point,
     non_dominated_sort,
     reference_point,
+    sorted_frontier_ids,
 )
 from .profile import profile_model
 from .proxy import TrainConfig, train_proxy
@@ -177,7 +177,10 @@ def _finalize(result: ArchResult, cfg: dict[str, Any], task: Task) -> None:
     for i, front in enumerate(fronts):
         for tid in front:
             rank_of[tid] = i
-    result.frontier = frontier_ids(result.trials, objectives)
+    # rank0 就是非支配集合 —— 直接复用，不再跑第二遍 O(n²) 支配比较
+    result.frontier = sorted_frontier_ids(
+        fronts[0] if fronts else [], result.trials, objectives
+    )
     front_set = set(result.frontier)
     for t in result.trials:
         t.rank = rank_of.get(t.trial_id, -1)
@@ -187,7 +190,12 @@ def _finalize(result: ArchResult, cfg: dict[str, Any], task: Task) -> None:
     result.reference = ref[0] if len(ref) == 1 else 0.0
     result.counters["reference_point"] = list(ref)
     if result.trials:
-        pts = [[t.metric(o) for o in objectives] for t in result.frontier_trials()]
+        by_id = result.trial_index()
+        pts = [
+            [by_id[tid].metric(o) for o in objectives]
+            for tid in result.frontier
+            if tid in by_id
+        ]
         result.hypervolume = hypervolume(pts, ref, objectives)
         result.counters["ideal_point"] = list(ideal_point(result.trials, objectives))
 
