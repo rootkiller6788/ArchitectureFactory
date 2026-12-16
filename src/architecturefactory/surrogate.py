@@ -34,7 +34,7 @@ from .schema import (
     Trial,
 )
 
-__all__ = ["SurrogateModel", "fit", "lcb", "encode", "FEATURE_VERSION"]
+__all__ = ["SurrogateModel", "fit", "lcb", "lcb_features", "encode", "FEATURE_VERSION"]
 
 #: 特征编码版本。改了编码 = 历史拟合不可比，必须换版本。
 FEATURE_VERSION = 1
@@ -88,14 +88,12 @@ class SurrogateModel:
     bandwidth: float
     source_trials: list[Trial]
 
-    def predict(self, spec: ArchSpec) -> tuple[float, float, float]:
-        """返回 ``(mu, sigma, 到最近训练点的距离)``。
+    def predict_features(self, x: Sequence[float]) -> tuple[float, float, float]:
+        """同 :meth:`predict`，但直接接收已编码好的特征向量。
 
-        权重与距离只在第一遍算一次并存下来，第二遍算加权方差时直接复用 ——
-        原来这里把每个训练点的距离平方和 ``exp`` 又算了一遍。累加顺序不变，
-        结果逐位相同。
+        贝叶斯搜索会对候选池里每个点反复预测；特征只取决于 spec，预先算一次
+        即可，不必每次 ``encode(spec)``（还要做一次 canonical）。
         """
-        x = encode(spec)
         h = self.bandwidth
         denom = 2.0 * h * h
         num = 0.0
@@ -119,6 +117,15 @@ class SurrogateModel:
             var += w * (yi - mu) * (yi - mu)
         var /= den
         return mu, math.sqrt(max(var, 0.0)), math.sqrt(nearest)
+
+    def predict(self, spec: ArchSpec) -> tuple[float, float, float]:
+        """返回 ``(mu, sigma, 到最近训练点的距离)``。
+
+        权重与距离只在第一遍算一次并存下来，第二遍算加权方差时直接复用 ——
+        原来这里把每个训练点的距离平方和 ``exp`` 又算了一遍。累加顺序不变，
+        结果逐位相同。
+        """
+        return self.predict_features(encode(spec))
 
 
 def fit(
@@ -159,6 +166,12 @@ def fit(
     return SurrogateModel(xs=xs, ys=ys, bandwidth=h, source_trials=list(history))
 
 
+def lcb_features(model: SurrogateModel, x: Sequence[float], kappa: float) -> float:
+    """同 :func:`lcb`，输入是已编码的特征向量。"""
+    mu, sigma, nearest = model.predict_features(x)
+    return mu - kappa * sigma - kappa * nearest
+
+
 def lcb(model: SurrogateModel, spec: ArchSpec, kappa: float) -> float:
     """下置信界（越小越值得试）：``mu - kappa·sigma - 距离惩罚``。
 
@@ -166,8 +179,7 @@ def lcb(model: SurrogateModel, spec: ArchSpec, kappa: float) -> float:
     全局平均（方差反而变小），于是纯 LCB 会反复推荐「和已知点一样的点」。
     减去 ``kappa·距离`` 把「没探过的地方」重新变得有吸引力。
     """
-    mu, sigma, nearest = model.predict(spec)
-    return mu - kappa * sigma - kappa * nearest
+    return lcb_features(model, encode(spec), kappa)
 
 
 def random_scalarization(

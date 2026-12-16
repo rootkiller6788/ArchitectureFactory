@@ -43,6 +43,7 @@ from .pareto import (
     scalarize,
 )
 from .rng import make_rng
+from .surrogate import encode, fit, lcb_features
 from .schema import (
     ATTENTIVE_MIXERS,
     FFNS,
@@ -274,22 +275,24 @@ class BayesianSearcher(Searcher):
         self.n_init = int(self.cfg.get("n_init", 8))
         self.kappa = float(self.cfg.get("kappa", 2.0))
         self.n_parents = int(self.cfg.get("n_parents", 4))
+        #: 候选池特征只取决于 spec，与历史无关 —— 初始化时算一次即可。
+        self.pool_features = [encode(s) for s in self.pool]
 
     def propose(self, history: list[Trial]) -> ArchSpec | None:
         if len(history) < self.n_init:
             self.pending_parents = []
             return self._random_from_pool()
-        from .surrogate import fit, lcb
-
         model = fit(history, self.objectives)
         candidates = [
-            (sid, s)
-            for sid, s in zip(self.pool_ids, self.pool)
+            (sid, s, feat)
+            for sid, s, feat in zip(self.pool_ids, self.pool, self.pool_features)
             if sid not in self.proposed
         ]
         if not candidates:
             return None
-        best_sid, best = min(candidates, key=lambda ss: lcb(model, ss[1], self.kappa))
+        best_sid, best, _ = min(
+            candidates, key=lambda c: lcb_features(model, c[2], self.kappa)
+        )
         self.proposed.add(best_sid)
         # 代理是拿哪些点拟合的 —— 落进血统图的 derives 边
         self.pending_parents = [t.trial_id for t in model.source_trials[: self.n_parents]]

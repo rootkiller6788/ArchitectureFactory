@@ -15,7 +15,7 @@ from architecturefactory.config import (
 )
 from architecturefactory.lineage import build_lineage
 from architecturefactory.schema import ArchSpec, Evaluation, Trial
-from architecturefactory.surrogate import FEATURE_VERSION, encode, fit, lcb
+from architecturefactory.surrogate import FEATURE_VERSION, encode, fit, lcb, lcb_features
 
 
 # ----------------------------------------------------------------------
@@ -81,6 +81,13 @@ def test_lcb_is_deterministic():
     b = fit(h, ("accuracy", "params"))
     spec = ArchSpec("attention", "mlp", "rmsnorm", 1, 12, n_heads=2)
     assert lcb(a, spec, 2.0) == lcb(b, spec, 2.0)
+
+
+def test_lcb_features_matches_lcb():
+    """预计算特征走 lcb_features，必须与传 spec 的 lcb 完全一致。"""
+    model = fit(_hist(), ("accuracy", "params"))
+    spec = ArchSpec("attention", "mlp", "rmsnorm", 1, 12, n_heads=2)
+    assert lcb_features(model, encode(spec), 2.0) == lcb(model, spec, 2.0)
 
 
 def test_fit_single_point_does_not_crash():
