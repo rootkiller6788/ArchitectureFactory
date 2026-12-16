@@ -119,6 +119,20 @@ def test_evolution_crossover_takes_from_both_parents(cfg):
     assert child.norm in ("layernorm", "rmsnorm")
 
 
+def test_evolution_records_actual_parents(cfg):
+    """队列里的子代带着生成它的真实父本；父本必须来自已有历史。"""
+    s = _mk("evolution", cfg)
+    history: list[Trial] = []
+    for _ in range(cfg["search"]["population"] + 2):
+        spec = s.propose(history)
+        assert spec is not None
+        history.append(mk_trial(spec.spec_id, 0.5, 3000))
+        if len(history) > cfg["search"]["population"]:
+            assert 1 <= len(s.pending_parents) <= 2
+            known = {t.spec_id for t in history}
+            assert all(p in known for p in s.pending_parents)
+
+
 def test_evolution_exhausts_gracefully(cfg):
     """空间耗尽时必须返回 ``None`` 而不是死循环。"""
     import copy

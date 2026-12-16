@@ -209,7 +209,9 @@ class EvolutionSearcher(Searcher):
         self.population = int(self.cfg.get("population", 6))
         self.mutation_rate = float(self.cfg.get("mutation_rate", 0.35))
         self.elite = int(self.cfg.get("elite", 2))
-        self._queue: list[ArchSpec] = []
+        #: (子代, 实际父本 spec_id 列表)。父本随子代一起排队：否则每次 propose
+        #: 都要重算一遍非支配排序 + 拥挤距离（O(n²)），只为推算「上一次的父本」。
+        self._queue: list[tuple[ArchSpec, list[str]]] = []
 
     def _parents(self, history: list[Trial]) -> list[ArchSpec]:
         """按「前沿优先、其次拥挤距离」挑父本。"""
@@ -227,7 +229,7 @@ class EvolutionSearcher(Searcher):
                     return chosen
         return chosen
 
-    def _refill(self, history: list[Trial], parents: list[ArchSpec]) -> None:
+    def _refill(self, parents: list[ArchSpec]) -> None:
         """补一批后代进队列。``parents`` 由调用方算好传进来（别在循环里重复算）。"""
         if not parents:
             return
@@ -236,26 +238,27 @@ class EvolutionSearcher(Searcher):
             if len(self._queue) >= target:
                 break
             if self.rng.random() < self.mutation_rate or len(parents) < 2:
-                child = self._mutate(self.rng.choice(parents))
+                pa = self.rng.choice(parents)
+                child = self._mutate(pa)
+                child_parents = [pa.spec_id]
             else:
                 a, b = self.rng.sample(parents, 2)
                 child = self._crossover(a, b)
+                child_parents = [a.spec_id, b.spec_id]
             c = self._fresh(child)
             if c is not None:
-                self._queue.append(c)
+                self._queue.append((c, child_parents))
 
     def propose(self, history: list[Trial]) -> ArchSpec | None:
         # 前 population 个点纯随机 —— 没有种群就没法选择
         if len(history) < self.population:
             self.pending_parents = []
             return self._random_from_pool()
-        parents = self._parents(history)
         if not self._queue:
-            self._refill(history, parents)
+            self._refill(self._parents(history))
         if self._queue:
-            child = self._queue.pop(0)
-            pset = {p.spec_id for p in parents}
-            self.pending_parents = [t.spec_id for t in history if t.spec_id in pset][:2]
+            child, child_parents = self._queue.pop(0)
+            self.pending_parents = child_parents  # 真正生成它的父本
             return child
         self.pending_parents = []
         return self._random_from_pool()
