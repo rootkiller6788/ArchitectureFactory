@@ -62,8 +62,21 @@ def encode(spec: ArchSpec) -> tuple[float, ...]:
     return tuple(feats)
 
 
+def _sq_distance(a: Sequence[float], b: Sequence[float]) -> float:
+    """欧氏距离的平方。
+
+    显式循环替代 ``sum(生成器)``：累加顺序不变（左到右），结果逐位相同，
+    但省掉每个元素的生成器帧开销。找最近邻只需要比较平方距离，不必每对都开方。
+    """
+    d2 = 0.0
+    for x, y in zip(a, b):
+        d = x - y
+        d2 += d * d
+    return d2
+
+
 def _distance(a: Sequence[float], b: Sequence[float]) -> float:
-    return math.sqrt(sum((x - y) * (x - y) for x, y in zip(a, b)))
+    return math.sqrt(_sq_distance(a, b))
 
 
 @dataclass(slots=True)
@@ -90,7 +103,7 @@ class SurrogateModel:
         nearest = math.inf
         weighted: list[tuple[float, float]] = []  # (w, y)
         for xi, yi in zip(self.xs, self.ys):
-            d2 = sum((p - q) * (p - q) for p, q in zip(x, xi))
+            d2 = _sq_distance(x, xi)
             if d2 < nearest:
                 nearest = d2
             w = math.exp(-d2 / denom)
@@ -126,11 +139,20 @@ def fit(
     ys = [scalarize(t, obj, weights, ideal) for t in history]
     # 带宽：特征维度的平均最近邻距离 × 一个常数。太窄 = 只信最近点，太宽 = 全都平均
     if len(xs) > 1:
-        nn = []
-        for i, x in enumerate(xs):
-            d = min(_distance(x, y) for j, y in enumerate(xs) if j != i)
-            nn.append(d)
-        scale = sum(nn) / len(nn)
+        # 距离对称：只算上三角，i/j 两边同时更新最近值；比较用平方距离，
+        # 最后每行只开方一次。平方根单调，因此结果与逐对 sqrt 后取 min 完全相同。
+        k = len(xs)
+        best = [math.inf] * k
+        for i in range(k):
+            xi = xs[i]
+            for j in range(i + 1, k):
+                d2 = _sq_distance(xi, xs[j])
+                if d2 < best[i]:
+                    best[i] = d2
+                if d2 < best[j]:
+                    best[j] = d2
+        nn = [math.sqrt(b) for b in best]
+        scale = sum(nn) / k
         h = max(bandwidth * scale, 1e-3)
     else:
         h = bandwidth
