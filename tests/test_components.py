@@ -36,6 +36,16 @@ def test_hybrid_is_not_a_component():
     assert C.HYBRID_MIXER not in C.MIXER_IMPLS
 
 
+def test_causal_mask_is_cached_per_length():
+    """因果掩码按 L 复用，内容仍然是 ``j > i``。"""
+    a = C._causal_mask(4)
+    b = C._causal_mask(4)
+    assert a is b
+    assert a[0][0] is False and a[0][1] is True
+    assert a[3][2] is False
+    assert C._causal_mask(5) is not a
+
+
 def test_unknown_name_raises_with_hint():
     with pytest.raises(KeyError, match="未注册的 mixer"):
         C.mixer_impl("nope")

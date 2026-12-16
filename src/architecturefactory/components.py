@@ -128,6 +128,19 @@ def _attention_defs(d: int, n_heads: int) -> list[ParamDef]:
     ]
 
 
+#: 因果掩码只取决于序列长度，按 L 缓存。每个样本、每层、每个头都会用到它，
+#: 原先每次前向都重新构造一张 O(L²) 的布尔表。``softmax_rows`` 只读不写。
+_CAUSAL_MASKS: dict[int, list[list[bool]]] = {}
+
+
+def _causal_mask(seq_len: int) -> list[list[bool]]:
+    mask = _CAUSAL_MASKS.get(seq_len)
+    if mask is None:
+        mask = [[j > i for j in range(seq_len)] for i in range(seq_len)]
+        _CAUSAL_MASKS[seq_len] = mask
+    return mask
+
+
 def _attention_forward(x: Tensor, p: dict[str, Tensor], n_heads: int) -> Tensor:
     """多头因果自注意力。``[L,d] -> [L,d]``。
 
@@ -142,7 +155,7 @@ def _attention_forward(x: Tensor, p: dict[str, Tensor], n_heads: int) -> Tensor:
     qs = split_cols(q, [dh] * n_heads)
     ks = split_cols(k, [dh] * n_heads)
     vs = split_cols(v, [dh] * n_heads)
-    mask = [[j > i for j in range(L)] for i in range(L)]
+    mask = _causal_mask(L)
     inv_scale = 1.0 / math.sqrt(dh)
     heads: list[Tensor] = []
     for h in range(n_heads):
